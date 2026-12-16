@@ -3,8 +3,8 @@
 #include "python/bindings/convert.h"
 #include "python/bindings/models/config-base.h"
 #include "python/bindings/models/pi05/processing.h"
-#include "python/bindings/models/pi05/profile-tags.h"
 #include "models/production/pi05/net.h"
+#include "models/production/pi05/profile.h"
 #include "models/production/pi05/lerobot-weights.h"
 #include <algorithm>
 #include <cmath>
@@ -15,6 +15,8 @@
 
 
 namespace pyvai {
+
+namespace pi05 = ::model::production::pi05;   // the bindings' short name for it
 
 namespace {
 
@@ -121,6 +123,7 @@ void bindPi05(nb::module_& m)
                    uint32_t action_chunk,
                    uint32_t denoise_steps,
                    vai::Dtype kv_cache_dtype) {
+                    requireFloatDtype(kv_cache_dtype, "Pi05Model: kv_cache_dtype");
                     if (config.patchSize == 0 || config.imageSize < config.patchSize)
                         configError("Pi05Model", "config.image_size must hold at least one patch_size patch");
                     checkTransformerConfig(config.vision, "Pi05Model", "config.vision_trf");
@@ -171,13 +174,13 @@ void bindPi05(nb::module_& m)
                 "cache is max_context deep: num_cameras cameras (None: config.max_cameras), "
                 "the prompt and action_chunk actions (0: config.action_chunk, the trained "
                 "chunk, which is advised).");
-    bindWeightsAndTags<pi05::Net>(cls,
-                                  "Pi05Model",
-                                  pi05::lerobot::loadWeights,
-                                  "Load the LeRobot pi0.5 checkpoint (lerobot/pi05_base) from its folder "
-                                  "(data/pi05/ckpts/<variant>): every *.safetensors shard in it is read. "
-                                  "The action stack's per-step condition is computed here, for denoise_steps.",
-                                  examples::setProfileTags);
+    bindWeightsAndProfile<pi05::Net>(
+        cls,
+        "Pi05Model",
+        pi05::lerobot::loadWeights,
+        "Load the LeRobot pi0.5 checkpoint (lerobot/pi05_base) from its folder "
+        "(data/pi05/ckpts/<variant>): every *.safetensors shard in it is read. "
+        "The action stack's per-step condition is computed here, for denoise_steps.");
 
     cls.def(
            "prefill",
@@ -189,7 +192,7 @@ void bindPi05(nb::module_& m)
                auto& model = nb::cast<pi05::Net&>(self);
                const char* who = "Pi05Model.prefill";
                vai::Tensor img = stageInput(self, "inImages", images, who);
-               vai::Tensor ids = stageInput(self, "inPromptTokens", prompt_token_ids, who);
+               vai::Tensor ids = stageInput(self, "inPromptTokenIds", prompt_token_ids, who);
                checkPrefill(model, img, ids);
                nb::gil_scoped_release rel;   // waits the previous forward
                model.prefill(img, ids);
@@ -266,7 +269,7 @@ void bindPi05(nb::module_& m)
             "The K/V width: the cache and what feeds it.");
 
     // The graph is built in C++, out of sight of the Python input()/output().
-    declareBoundaries(cls, {"inImages", "inPromptTokens", "inActions"}, {"outActions"});
+    declareBoundaries(cls, { "inImages", "inPromptTokenIds", "inActions" }, { "outActions" });
 
     m.def("pi05_make_prompt",
           [](const std::string& task, std::vector<float> state)

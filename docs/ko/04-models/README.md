@@ -6,6 +6,7 @@ vAi로 구현한 모델들입니다.
 models/<impl>/<model>/
 ├── net.h                        모델 정의 및 NodeGroup 정의
 ├── <배포명>-weights.h             배포 체크포인트 → 그래프 슬롯 매핑 (loadWeights<"배포명">)
+├── profile.h                     프로파일 태그 정의 (defineProfileTags<"이름">)
 ├── nodes/                        모델 전용 노드 (있는 경우)
 ├── shaders/                      전용 노드의 커널 (있는 경우)
 ├── demo.cpp                      demo-<model> - 모델 추론 및 추론 시간 측정
@@ -33,8 +34,6 @@ loadWeights<"openai">(net);
 
 [`vai/engine/weights.h`](../../../vai/engine/weights.h)가 `loadWeights<Name, Model>`를 선언만 해두고 각 모델이 배포명별 특수화를 제공합니다.
 
-새로운 모델 작성은 [커스텀 모델 작성](../contributing/models.md) 참조.
-
 ## 목록
 
 ### 비전
@@ -42,6 +41,12 @@ loadWeights<"openai">(net);
 | 모델 | 모델 크기 |
 |---|---|
 | [YOLOX](yolox.md) | SMALL(s), MEDIUM(m), LARGE(l), XLARGE(x) |
+
+### 음성
+
+| 모델 | 지원 모델 크기 |
+|---|---|
+| [Whisper](whisper.md) | tiny, base, small, medium, large-v3, large-v3-turbo |
 
 ### LLM / VLM
 

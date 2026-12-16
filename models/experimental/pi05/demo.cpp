@@ -11,6 +11,7 @@
 
 #include <cstdlib>
 #include "net.h"
+#include "profile.h"
 #include "lerobot-weights.h"
 #include "processing.h"
 #include "vai/utils/image-processor.h"
@@ -27,97 +28,29 @@ using namespace vai;
 namespace pi05 = model::experimental::pi05;
 
 
-/////////////////////////////////////////////////////////////////////////////////////////
-// Tag nodes for profiling — group by kernel shape, so identical-shape ops across
-// a tower collapse to one row per distinct kernel.
-/////////////////////////////////////////////////////////////////////////////////////////
-void setProfileTags(pi05::Net& net)
-{
-    auto lin = [](const char* tower, uint32_t in, uint32_t out) {
-        return std::string(tower) + ".Linear.[" + std::to_string(in) + "x" + std::to_string(out) + "]";
-    };
-
-    // Vision tower — SigLIP, one shape for every block.
-    const auto& modelCfg = net.modelCfg;
-    const auto& vitCfg = modelCfg.vision;
-    const uint32_t Dv = vitCfg.embedDim;         // 1152
-    const uint32_t Dvff = vitCfg.ffnHiddenDim;   // 4304
-
-    for (auto& b : net.visionEncoder.blocks)
-    {
-        b.norm1.setProfileTag("Vision.LayerNorm");
-        b.mhAttn.projQ.setProfileTag(lin("Vision", Dv, Dv));
-        b.mhAttn.projK.setProfileTag(lin("Vision", Dv, Dv));
-        b.mhAttn.projV.setProfileTag(lin("Vision", Dv, Dv));
-        b.mhAttn.attn.setProfileTag("Vision.Attn");
-        b.mhAttn.projOut.setProfileTag(lin("Vision", Dv, Dv));
-        b.norm2.setProfileTag("Vision.LayerNorm");
-        b.ffn.fc1.setProfileTag(lin("Vision", Dv, Dvff));
-        b.ffn.fc2.setProfileTag(lin("Vision", Dvff, Dv));
-    }
-    net.patchEmbed.perPatches.setProfileTag("Vision.Permute");
-    net.patchEmbed.project.setProfileTag(lin("Vision", net.patchEmbed.K, Dv));
-    net.visionEncoder.finalNorm.setProfileTag("Vision.LayerNorm");
-    net.projector.setProfileTag(lin("Vision", Dv, modelCfg.language.embedDim));
-
-    // The two Gemma stacks — same tag scheme, and their widths tell them apart.
-    const auto& langCfg = modelCfg.language;
-    const uint32_t Dq = langCfg.numQHeads * langCfg.headDim;     // 2048  (Q projection)
-    const uint32_t Dkv = langCfg.numKVHeads * langCfg.headDim;   //  256  (K/V projection)
-
-    auto tagGemma = [&](auto& gemma, const char* tower, uint32_t D, uint32_t Dff) {
-        for (auto& b : gemma.blocks)
-        {
-            b.norm1.setProfileTag(std::string(tower) + ".RmsNorm");
-            b.mhAttn.projQ.setProfileTag(lin(tower, D, Dq));
-            b.mhAttn.projK.setProfileTag(lin(tower, D, Dkv));
-            b.mhAttn.projV.setProfileTag(lin(tower, D, Dkv));
-            if (b.mhAttn.cacheMgr)
-                b.mhAttn.cacheMgr->setProfileTag(std::string(tower) + ".CacheManager");
-            b.mhAttn.attn.setProfileTag(std::string(tower) + ".Attn");
-            b.mhAttn.projOut.setProfileTag(lin(tower, Dq, D));
-            b.norm2.setProfileTag(std::string(tower) + ".RmsNorm");
-            b.ffn.gateValue.setProfileTag(lin(tower, D, 2 * Dff));
-            b.ffn.gatedMul.setProfileTag(std::string(tower) + ".GatedMul");
-            b.ffn.out.setProfileTag(lin(tower, Dff, D));
-        }
-        gemma.finalNorm.setProfileTag(std::string(tower) + ".RmsNorm");
-    };
-
-    tagGemma(net.languageEncoder, "Language", langCfg.embedDim, langCfg.ffnHiddenDim);
-    tagGemma(net.actionDecoder, "Action", modelCfg.action.embedDim, modelCfg.action.ffnHiddenDim);
-
-    // The expert's gated residuals, EleAffine in place of Gemma's folded adds.
-    for (auto& b : net.actionDecoder.blocks)
-    {
-        b.fma1.setProfileTag("Action.EleAffine");
-        b.fma2.setProfileTag("Action.EleAffine");
-    }
-
-    net.promptEmbed.setProfileTag("Language.Embedding");
-    net.actionProj.setProfileTag("Action.ActionProj");
-    net.condTable.setProfileTag("Action.CyclicTableReader");
-    net.velocityHead.setProfileTag("Action.VelocityHead");
-}
+const char* gCameraPaths[] = {
+    VAI_DATA_DIR "/images/cam_high.jpg",
+    VAI_DATA_DIR "/images/cam_left_wrist.jpg",
+    VAI_DATA_DIR "/images/cam_right_wrist.jpg",
+};
 
 
 int main()
 {
-    const uint32_t nCameras = 3;
-
     // Construct model
     auto modelCfg = pi05::ModelConfig::get();
     printf("Loading pi0.5-%s model...\n", modelCfg.variant);
+
     // clang-format off
     pi05::Net net({
         .wDefaultDtype = Dtype::Fp16,
     }, modelCfg, {
-        .numCameras = nCameras,
+        .numCameras = sizeof(gCameraPaths) / sizeof(gCameraPaths[0]),
     });
     // clang-format on
 
     // Configure the per-node GPU execution-time profiler
-    setProfileTags(net);
+    net.enableProfile();
 
     // Load weights
     printf("Loading weights...\n");
@@ -129,12 +62,7 @@ int main()
     // Load tokenizer
     utils::Tokenizer tokenizer(VAI_DATA_DIR "/tokenizers/paligemma/tokenizer.json");
 
-    const char* imagePaths[nCameras] = {
-        VAI_DATA_DIR "/images/cam_high.jpg",
-        VAI_DATA_DIR "/images/cam_left_wrist.jpg",
-        VAI_DATA_DIR "/images/cam_right_wrist.jpg",
-    };
-    const uint32_t B = nCameras;
+    const uint32_t B = net.runtimeCfg.numCameras;
     const uint32_t C = 3;
     const uint32_t S = modelCfg.imageSize;
 
@@ -143,9 +71,9 @@ int main()
     pixels.reserve(size_t(B) * C * S * S);
     for (uint32_t k = 0; k < B; ++k)
     {
-        printf("Loading image %u: %s\n", k, imagePaths[k]);
+        printf("Loading image %u: %s\n", k, gCameraPaths[k]);
         // clang-format off
-        std::vector<float> chw = utils::ImageProcessor(imagePaths[k])
+        std::vector<float> chw = utils::ImageProcessor(gCameraPaths[k])
             .letterbox(S)  // LeRobot resize_with_pad_torch: no antialias, unlike openpi's JAX
             .normalize(-1.0f, 1.0f)
             .chw();

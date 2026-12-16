@@ -1,6 +1,6 @@
 /*=============================================================================
   Written by   oneway@vaistrata.com
-               yhc407-vaistrata.com
+               yhc407@vaistrata.com
   Model        ACT (Action Chunking with Transformers, ResNet-18 and a DETR encoder-decoder)
 =============================================================================*/
 
@@ -34,10 +34,8 @@ struct CheckpointConfig
 };
 
 
-/////////////////////////////////////////////////////////////////////////////////////////
-// ModelConfig - ACT as LeRobot trains it: one ResNet-18 over every camera, a 4-block
-// encoder and a 1-block decoder. get() takes the checkpoint's CheckpointConfig.
-/////////////////////////////////////////////////////////////////////////////////////////
+// ACT as LeRobot trains it: one ResNet-18 over every camera, a 4-block encoder and a
+// 1-block decoder.
 struct ModelConfig
 {
     const char* variant;   // as CheckpointConfig
@@ -103,7 +101,7 @@ struct Net : public vai::NeuralNet
     std::vector<float> stateStd;
     std::vector<float> actionMean;   // [actionDim]
     std::vector<float> actionStd;
-    vai::Tensor decoderQuery;   // [H, actionChunk, Dh]
+    vai::Tensor decoderQuery;   // [actionChunk, H, Dh]
 
     Net(const vai::NeuralNetConfig& netCfg, const ModelConfig& modelCfg)
     : NeuralNet(netCfg)
@@ -120,7 +118,7 @@ struct Net : public vai::NeuralNet
           .ffnHiddenDim = modelCfg.ffnHiddenDim,
           .normEps = modelCfg.normEps,
       })
-    , decoderNorm({ .eps = modelCfg.normEps })
+    , decoderNorm({ .eps = modelCfg.normEps, .inPlace = true })
     , actionHead({ .inDim = modelCfg.embedDim, .outDim = modelCfg.actionDim })
     {
         encoder.reserve(modelCfg.numEncoderBlocks);
@@ -144,8 +142,6 @@ struct Net : public vai::NeuralNet
         input("inDecoderQuery") - "query"/decoder;
         decoder - decoderNorm - actionHead - output("outActions");
         // clang-format on
-
-        actionHead.setODtype(vai::Dtype::Fp32, dtypeKey());
     }
 
     // Input: images [B, 3, H, W], one per camera in any order, each normalized with its
@@ -171,6 +167,10 @@ struct Net : public vai::NeuralNet
         for (size_t i = 0; i < actions.size(); ++i)
             actions[i] = actions[i] * actionStd[i % dims] + actionMean[i % dims];
     }
+
+    // One specialization per profile name, in profile.h; enableProfile<Name>() calls it.
+    template <vai::FixedString Name>
+    void defineProfileTags(vai::ProfileTagger& tag) = delete;
 };
 
 

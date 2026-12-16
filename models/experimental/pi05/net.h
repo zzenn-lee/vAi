@@ -1,13 +1,15 @@
 /*=============================================================================
   Written by   oneway@vaistrata.com
-  Model        pi0.5 (3B VLA) on two nets: the prefill and the decode each keep
-               their own command buffer, so a prefill - decode - prefill loop
-               re-records nothing after its first round.
+  Model        pi0.5 (3B VLA) on two nets
+
+  The prefill and the decode each keep their own command buffer, so a
+  prefill - decode - prefill loop re-records nothing after its first round.
 =============================================================================*/
 
 #ifndef EXPERIMENTAL_PI05_NET_H
 #define EXPERIMENTAL_PI05_NET_H
 
+#include "groups/action-decoder.h"
 #include "models/production/pi05/net.h"
 #include <memory>
 
@@ -15,16 +17,12 @@
 namespace model::experimental::pi05 {
 
 
-using production::pi05::LanguageEncoder;
+using LanguageEncoder = vai::group::Transformer<vai::TransformerType::Default, vai::QkvLayout::Fused>;
 using production::pi05::ModelConfig;
 using production::pi05::RuntimeConfig;
-using production::pi05::VisionEncoder;
-namespace group = production::pi05::group;
+using VisionEncoder = vai::group::Transformer<vai::TransformerType::Classic, vai::QkvLayout::Fused>;
 
 
-/////////////////////////////////////////////////////////////////////////////////////////
-// PrefillNet - the cameras and the prompt into the KV cache
-/////////////////////////////////////////////////////////////////////////////////////////
 struct PrefillNet : public vai::NeuralNet
 {
     vai::group::PatchEmbedding patchEmbed;
@@ -55,11 +53,11 @@ struct PrefillNet : public vai::NeuralNet
           .kvCacheSize = production::pi05::Net::maxContext(modelCfg, runtimeCfg),
           .kvCacheDtype = runtimeCfg.kvCacheDtype,
           .gatingLastOut = true,
-      })   // Only the prefix KV cache is used.
+      })   // Only its KV cache is read; its output is gated off.
     {
         // clang-format off
         input("inImages") - patchEmbed - visionEncoder - projector - mergeCameras - "in0"/catCamsPrompt;
-        input("inPromptTokens")                                     - promptEmbed - "in1"/catCamsPrompt;
+        input("inPromptTokenIds")                                   - promptEmbed - "in1"/catCamsPrompt;
         catCamsPrompt - languageEncoder;
         // clang-format on
 
@@ -82,14 +80,15 @@ struct PrefillNet : public vai::NeuralNet
         prefixLength_ = cameras * modelCfg.numPatches() + promptTokenIds.shape()[0];
         languageEncoder.resetCache();
 
-        (*this)({ { "inImages", images }, { "inPromptTokens", promptTokenIds } }, {}, false);
+        (*this)({ { "inImages", images }, { "inPromptTokenIds", promptTokenIds } }, {}, false);
     }
+
+    // One specialization per profile name, in profile.h; enableProfile<Name>() calls it.
+    template <vai::FixedString Name>
+    void defineProfileTags(vai::ProfileTagger& tag) = delete;
 };
 
 
-/////////////////////////////////////////////////////////////////////////////////////////
-// DecodeNet - the action expert over the prefill's KV cache
-/////////////////////////////////////////////////////////////////////////////////////////
 struct DecodeNet : public vai::NeuralNet
 {
     vai::node::Linear actionProj;
@@ -114,7 +113,6 @@ struct DecodeNet : public vai::NeuralNet
     , velocityHead({
           .inDim = modelCfg.action.embedDim,
           .outDim = modelCfg.actionDim,
-          .acceptResidual = true,
           .scalarScale = -1.0f / runtimeCfg.denoiseSteps,
       })
     {
@@ -138,8 +136,6 @@ struct DecodeNet : public vai::NeuralNet
             (*dec.cacheMgr)["V_cache"] = (*enc.cacheMgr)["V_cache"];
             dec.setStartPos(enc.cacheMgr->endPos());
         }
-
-        velocityHead.setODtype(vai::Dtype::Fp32, dtypeKey());
     }
 
     // Input: action [actionChunk, actionDim], initialized with noise.
@@ -148,18 +144,16 @@ struct DecodeNet : public vai::NeuralNet
     {
         VAI_ASSERT(action);
 
-        sync();   // The GPU may still be reading condTable's counter.
-        condTable.rewind();
-
         for (uint32_t step = 0; step < denoiseSteps; ++step)
             (*this)({ { "inActions", *action } }, { { "outActions", action } }, false);
     }
+
+    // One specialization per profile name, in profile.h; enableProfile<Name>() calls it.
+    template <vai::FixedString Name>
+    void defineProfileTags(vai::ProfileTagger& tag) = delete;
 };
 
 
-/////////////////////////////////////////////////////////////////////////////////////////
-// Net - the two nets behind production's interface
-/////////////////////////////////////////////////////////////////////////////////////////
 struct Net
 {
     ModelConfig modelCfg;
@@ -168,7 +162,7 @@ struct Net
     PrefillNet prefillNet;
     DecodeNet decodeNet;
 
-    // Production's members, so code written against production::pi05::Net reads as it did.
+    // production::pi05::Net's members, aliased into the two nets.
     vai::group::PatchEmbedding& patchEmbed = prefillNet.patchEmbed;
     VisionEncoder& visionEncoder = prefillNet.visionEncoder;
     vai::node::Linear& projector = prefillNet.projector;
@@ -213,6 +207,13 @@ struct Net
     {
         prefillNet.sync();
         decodeNet.sync();
+    }
+
+    template <vai::FixedString Name = "profile0">
+    void enableProfile()
+    {
+        prefillNet.enableProfile<Name>();
+        decodeNet.enableProfile<Name>();
     }
 
     void resetProfileRecords()

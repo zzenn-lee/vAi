@@ -3,8 +3,8 @@
 #include "python/bindings/convert.h"
 #include "python/bindings/models/config-base.h"
 #include "python/bindings/models/pi0/processing.h"
-#include "python/bindings/models/pi0/profile-tags.h"
 #include "models/production/pi0/net.h"
+#include "models/production/pi0/profile.h"
 #include "models/production/pi0/lerobot-weights.h"
 #include <cstdint>
 #include <stdexcept>
@@ -14,6 +14,8 @@
 
 
 namespace pyvai {
+
+namespace pi0 = ::model::production::pi0;   // the bindings' short name for it
 
 namespace {
 
@@ -116,6 +118,7 @@ void bindPi0(nb::module_& m)
                    uint32_t action_chunk,
                    uint32_t denoise_steps,
                    vai::Dtype kv_cache_dtype) {
+                    requireFloatDtype(kv_cache_dtype, "Pi0Model: kv_cache_dtype");
                     if (config.patchSize == 0 || config.imageSize < config.patchSize)
                         configError("Pi0Model", "config.image_size must hold at least one patch_size patch");
                     checkTransformerConfig(config.vision, "Pi0Model", "config.vision_trf");
@@ -166,12 +169,12 @@ void bindPi0(nb::module_& m)
                 "is max_context deep: num_cameras cameras (None: config.max_cameras), the "
                 "prompt, the state token and action_chunk actions (0: config.action_chunk, "
                 "the trained chunk, which is advised).");
-    bindWeightsAndTags<pi0::Net>(cls,
-                                 "Pi0Model",
-                                 pi0::lerobot::loadWeights,
-                                 "Load the LeRobot pi0 checkpoint (lerobot/pi0_base) from its folder "
-                                 "(data/pi0/ckpts/<variant>): every *.safetensors shard in it is read.",
-                                 examples::setProfileTags);
+    bindWeightsAndProfile<pi0::Net>(
+        cls,
+        "Pi0Model",
+        pi0::lerobot::loadWeights,
+        "Load the LeRobot pi0 checkpoint (lerobot/pi0_base) from its folder "
+        "(data/pi0/ckpts/<variant>): every *.safetensors shard in it is read.");
 
     cls.def(
            "prefill",
@@ -185,7 +188,7 @@ void bindPi0(nb::module_& m)
                auto& model = nb::cast<pi0::Net&>(self);
                const char* who = "Pi0Model.prefill";
                vai::Tensor img = stageInput(self, "inImages", images, who);
-               vai::Tensor ids = stageInput(self, "inPromptTokens", prompt_token_ids, who);
+               vai::Tensor ids = stageInput(self, "inPromptTokenIds", prompt_token_ids, who);
                vai::Tensor st = stageInput(self, "inState", state, who);
                checkPrefill(model, img, ids, st);
                nb::gil_scoped_release rel;   // waits the previous forward
@@ -267,8 +270,10 @@ void bindPi0(nb::module_& m)
             "The K/V width: the cache and what feeds it.");
 
     // The graph is built in C++, out of sight of the Python input()/output().
-    declareBoundaries(cls, {"inImages", "inPromptTokens", "inState", "inStateToken", "inActions"},
-                      {"outStateToken", "outActions"});
+    declareBoundaries(
+        cls,
+        { "inImages", "inPromptTokenIds", "inState", "inStateToken", "inActions" },
+        { "outStateToken", "outActions" });
 
     m.def("pi0_sample_noise",
           [](size_t count, uint64_t seed)

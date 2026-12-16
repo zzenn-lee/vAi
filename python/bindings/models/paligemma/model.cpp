@@ -1,8 +1,8 @@
 #include "python/bindings/models/models.h"
 #include "python/bindings/models/lm.h"
 #include "python/bindings/models/config-base.h"
-#include "python/bindings/models/paligemma/profile-tags.h"
 #include "models/production/paligemma/net.h"
+#include "models/production/paligemma/profile.h"
 #include "models/production/paligemma/google-weights.h"
 #include <cstdint>
 #include <string>
@@ -11,6 +11,8 @@
 
 
 namespace pyvai {
+
+namespace paligemma = ::model::production::paligemma;   // the bindings' short name for it
 
 namespace {
 
@@ -60,6 +62,7 @@ void bindPaliGemma(nb::module_& m)
                    std::optional<uint32_t>
                        max_runtime_context,
                    vai::Dtype kv_cache_dtype) {
+                    requireFloatDtype(kv_cache_dtype, "PaliGemmaModel: kv_cache_dtype");
                     if (config.patchSize == 0 || config.imageSize < config.patchSize)
                         configError("PaliGemmaModel", "config.image_size must hold at least one patch_size patch");
                     checkTransformerConfig(config.vision, "PaliGemmaModel", "config.vision_trf");
@@ -84,14 +87,13 @@ void bindPaliGemma(nb::module_& m)
                 "Build a PaliGemma model (default config: PaliGemmaConfig.preset('3B-224')). "
                 "`max_runtime_context` bounds the KV cache, clamped to the checkpoint's "
                 "max_trained_context (None: all 8K of it); an image costs num_patches of it.");
-    bindWeightsAndTags<paligemma::Net>(
+    bindWeightsAndProfile<paligemma::Net>(
         cls,
         "PaliGemmaModel",
         paligemma::google::loadWeights,
         "Load the upstream HuggingFace PaliGemma checkpoint (google/paligemma-3b-mix-224 "
         "or -448) from its folder (data/paligemma/ckpts/<variant>): every *.safetensors "
-        "shard in it is read.",
-        examples::setProfileTags);
+        "shard in it is read.");
 
     cls.def(
         "prefill",

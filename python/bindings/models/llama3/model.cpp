@@ -1,14 +1,18 @@
 #include "python/bindings/models/models.h"
 #include "python/bindings/models/lm.h"
 #include "python/bindings/models/config-base.h"
-#include "python/bindings/models/llama3/profile-tags.h"
 #include "models/production/llama3/net.h"
+#include "models/production/llama3/profile.h"
+#include "models/production/llama3/dtypes.h"
 #include "models/production/llama3/meta-weights.h"
+#include <optional>
 #include <string>
 #include <utility>
 
 
 namespace pyvai {
+
+namespace llama3 = ::model::production::llama3;   // the bindings' short name for it
 
 namespace {
 
@@ -51,7 +55,10 @@ void bindLlama3(nb::module_& m)
                    std::optional<uint32_t>
                        max_runtime_context,
                    uint32_t prefill_chunk,
-                   vai::Dtype kv_cache_dtype) {
+                   vai::Dtype kv_cache_dtype,
+                   std::optional<std::string>
+                       dtypes) {
+                    requireFloatDtype(kv_cache_dtype, "Llama3Model: kv_cache_dtype");
                     checkLanguageConfig(config, "Llama3Model");
                     const uint32_t context = runtimeContext<llama3::RuntimeConfig>(max_runtime_context, "Llama3Model");
                     const vai::NeuralNetConfig cfg = netConfig(w_default_dtype, o_default_dtype, device);
@@ -63,6 +70,7 @@ void bindLlama3(nb::module_& m)
                             .maxRuntimeContext = context,
                             .prefillChunk = prefill_chunk,
                         });
+                    selectDtypesByName<"q8", "q4">(*self, dtypes, "Llama3Model: dtypes");
                 },
                 nb::arg("config") = llama3::ModelConfig::_3_2_1B(),
                 nb::arg("w_default_dtype") = vai::Dtype::Fp16,
@@ -71,16 +79,19 @@ void bindLlama3(nb::module_& m)
                 nb::arg("max_runtime_context") = nb::none(),
                 nb::arg("prefill_chunk") = 0u,
                 nb::arg("kv_cache_dtype") = vai::Dtype::Fp16,
+                nb::arg("dtypes") = nb::none(),
                 "Build a Llama 3 model (default config: Llama3Config.preset('3.2-1B')). "
                 "`max_runtime_context` bounds the KV cache, clamped to the checkpoint's "
                 "max_trained_context (None: all of it, 128K, so set a real budget). A "
-                "prompt longer than `prefill_chunk` runs as several forwards (0: as one).");
-    bindWeightsAndTags<llama3::Net>(cls,
-                                    "Llama3Model",
-                                    llama3::meta::loadWeights,
-                                    "Load the upstream HuggingFace Llama 3 checkpoint from its folder "
-                                    "(data/llama3/ckpts/<variant>): every *.safetensors in it is read.",
-                                    examples::setProfileTags);
+                "prompt longer than `prefill_chunk` runs as several forwards (0: as one). "
+                "`dtypes` picks a dtype set: 'q8' or 'q4' quantizes the weights to Dtype.Q8 "
+                "or Dtype.Q4 right before they upload (None: they stay w_default_dtype).");
+    bindWeightsAndProfile<llama3::Net>(
+        cls,
+        "Llama3Model",
+        llama3::meta::loadWeights,
+        "Load the upstream HuggingFace Llama 3 checkpoint from its folder "
+        "(data/llama3/ckpts/<variant>): every *.safetensors in it is read.");
 
     cls.def(
         "prefill",

@@ -11,8 +11,10 @@ from pyvai.models import (
     GPT2,
     GPT2Config,
     GPT2Model,
+    Llama3,
     Llama3Config,
     Llama3Model,
+    Gemma3,
     Gemma3Config,
     Gemma3Model,
     PaliGemmaConfig,
@@ -62,10 +64,10 @@ def test_all_models_declare_boundaries():
     assert Gemma3Model._pyvai_io == (("inImages", "inTokenIds"), ("nextTokenId",))
     assert PaliGemmaModel._pyvai_io == (("inImage", "inTokenIds"), ("nextTokenId",))
     assert Pi0Model._pyvai_io == (
-        ("inImages", "inPromptTokens", "inState", "inStateToken", "inActions"),
+        ("inImages", "inPromptTokenIds", "inState", "inStateToken", "inActions"),
         ("outStateToken", "outActions"),
     )
-    assert Pi05Model._pyvai_io == (("inImages", "inPromptTokens", "inActions"), ("outActions",))
+    assert Pi05Model._pyvai_io == (("inImages", "inPromptTokenIds", "inActions"), ("outActions",))
 
 
 @pytest.mark.parametrize(
@@ -104,6 +106,24 @@ def test_model_setup_errors():
         YOLOX(tier=YOLOXTier.SMALL).detect(np.zeros((8, 8, 3), dtype=np.uint8))
     with pytest.raises(RuntimeError, match="load_tokenizer"):
         GPT2(max_runtime_context=8).generate("x")
+
+
+def test_dtypes_option():
+    """Llama 3 and Gemma 3 take dtypes, the name of a dtype set, and refuse a name they
+    do not have; a model's dtype arguments refuse a quantized dtype."""
+    for cls, name in ((Llama3Model, "q4"), (Gemma3Model, "q8"), (Gemma3Model, "base")):
+        cls(max_runtime_context=8, dtypes=name)
+    for cls, name in ((Llama3, "q8"), (Gemma3, "q4")):
+        cls(max_runtime_context=8, dtypes=name)
+
+    with pytest.raises(ValueError, match="dtypes"):
+        Llama3Model(max_runtime_context=8, dtypes="base")
+    with pytest.raises(ValueError, match="dtypes"):
+        Gemma3Model(max_runtime_context=8, dtypes="q2")
+    with pytest.raises(ValueError, match="kv_cache_dtype"):
+        Llama3Model(max_runtime_context=8, kv_cache_dtype=pyvai.Dtype.Q8)
+    with pytest.raises(ValueError, match="w_default_dtype"):
+        GPT2Model(w_default_dtype=pyvai.Dtype.Q4)
 
 
 def test_yolox_postprocess_maps_boxes_back_and_checks_size():

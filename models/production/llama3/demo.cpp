@@ -7,6 +7,7 @@
 =============================================================================*/
 
 #include "net.h"
+#include "profile.h"
 #include "meta-weights.h"
 #include "vai/utils/tokenizer.h"
 #include "vai/utils/time-checker.h"
@@ -19,49 +20,12 @@ using namespace vai;
 namespace llama3 = model::production::llama3;
 
 
-/////////////////////////////////////////////////////////////////////////////////////////
-// Tag nodes for profiling — group by kernel shape, so identical-shape ops across
-// a tower collapse to one row per distinct kernel.
-/////////////////////////////////////////////////////////////////////////////////////////
-void setProfileTags(llama3::Net& net)
-{
-    const auto& trf = net.modelCfg.trf;
-    const uint32_t D = trf.embedDim;
-    const uint32_t Dkv = trf.headDim * trf.numKVHeads;
-    const uint32_t Dff = trf.ffnHiddenDim;
-    const uint32_t V = net.modelCfg.vocabSize;
-
-    auto lin = [](uint32_t in, uint32_t out) {
-        return "Linear.[" + std::to_string(in) + "x" + std::to_string(out) + "]";
-    };
-
-    for (uint32_t i = 0; i < net.modelCfg.trf.nBlocks; ++i)
-    {
-        auto& b = net.decoder.blocks[i];
-        b.norm1.setProfileTag("RmsNorm");
-        b.mhAttn.projQ.setProfileTag(lin(D, D));
-        b.mhAttn.projK.setProfileTag(lin(D, Dkv));
-        b.mhAttn.projV.setProfileTag(lin(D, Dkv));
-        if (b.mhAttn.cacheMgr)
-            b.mhAttn.cacheMgr->setProfileTag("CacheManager");
-        b.mhAttn.attn.setProfileTag("Attn");
-        b.mhAttn.projOut.setProfileTag(lin(D, D));
-        b.norm2.setProfileTag("RmsNorm");
-        b.ffn.gateValue.setProfileTag(lin(D, 2 * Dff));
-        b.ffn.gatedMul.setProfileTag("GatedMul");
-        b.ffn.out.setProfileTag(lin(Dff, D));
-    }
-    net.decoder.finalNorm.setProfileTag("RmsNorm");
-    net.lmHead.setProfileTag(lin(D, V));
-    net.topkSampling.setProfileTag("Sampling");
-}
-
-
 int main()
 {
     // Load model
     auto modelCfg = llama3::ModelConfig::_3_2_1B();
     printf("Loading Llama-%s model...\n", modelCfg.variant);
+
     // clang-format off
     llama3::Net net({
         .wDefaultDtype = Dtype::Fp16,
@@ -71,7 +35,7 @@ int main()
     // clang-format on
 
     // Configure the per-node GPU execution-time profiler
-    setProfileTags(net);
+    net.enableProfile();
 
     // Load weights
     printf("Loading weights...\n");

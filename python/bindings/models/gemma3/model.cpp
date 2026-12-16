@@ -2,8 +2,9 @@
 #include "python/bindings/models/models.h"
 #include "python/bindings/convert.h"
 #include "python/bindings/models/config-base.h"
-#include "python/bindings/models/gemma3/profile-tags.h"
 #include "models/production/gemma3/net.h"
+#include "models/production/gemma3/profile.h"
+#include "models/production/gemma3/dtypes.h"
 #include "models/production/gemma3/google-weights.h"
 #include "models/production/gemma3/processing.h"
 #include <cstdint>
@@ -14,6 +15,8 @@
 
 
 namespace pyvai {
+
+namespace gemma3 = ::model::production::gemma3;   // the bindings' short name for it
 
 namespace {
 
@@ -119,7 +122,10 @@ void bindGemma3(nb::module_& m)
                    std::optional<uint32_t>
                        max_runtime_context,
                    vai::Dtype kv_cache_dtype,
-                   uint32_t prefill_chunk) {
+                   uint32_t prefill_chunk,
+                   std::optional<std::string>
+                       dtypes) {
+                    requireFloatDtype(kv_cache_dtype, "Gemma3Model: kv_cache_dtype");
                     checkConfig(config, prefill_chunk);
                     const uint32_t context = runtimeContext<gemma3::RuntimeConfig>(max_runtime_context, "Gemma3Model");
                     const vai::NeuralNetConfig cfg = netConfig(w_default_dtype, o_default_dtype, device);
@@ -131,6 +137,7 @@ void bindGemma3(nb::module_& m)
                             .maxRuntimeContext = context,
                             .prefillChunk = prefill_chunk,
                         });
+                    selectDtypesByName<"base", "q8", "q4">(*self, dtypes, "Gemma3Model: dtypes");
                 },
                 nb::arg("config") = gemma3::ModelConfig::_1B(),
                 nb::arg("w_default_dtype") = vai::Dtype::Fp16,
@@ -139,18 +146,21 @@ void bindGemma3(nb::module_& m)
                 nb::arg("max_runtime_context") = nb::none(),
                 nb::arg("kv_cache_dtype") = vai::Dtype::Fp16,
                 nb::arg("prefill_chunk") = gemma3::RuntimeConfig{}.prefillChunk,
+                nb::arg("dtypes") = nb::none(),
                 "Build a Gemma 3 model (default config: Gemma3Config.preset('1B')). "
                 "`max_runtime_context` bounds the KV cache of every block, local ones "
                 "included, clamped to the checkpoint's max_trained_context (None: all of "
                 "it). prefill() runs the prompt `prefill_chunk` tokens at a time (0: "
-                "decoder.sliding_window); a chunk never splits an image.");
-    bindWeightsAndTags<gemma3::Net>(cls,
-                                    "Gemma3Model",
-                                    gemma3::google::loadWeights,
-                                    "Load the upstream HuggingFace Gemma 3 checkpoint (google/gemma-3-1b-it, "
-                                    "-4b-it, ...) from its folder (data/gemma3/ckpts/<variant>): every "
-                                    "*.safetensors shard in it is read.",
-                                    examples::setProfileTags);
+                "decoder.sliding_window); a chunk never splits an image. `dtypes` picks a dtype "
+                "set: 'q8' or 'q4' quantizes the language weights to Dtype.Q8 or Dtype.Q4 right "
+                "before they upload (None or 'base': they stay w_default_dtype).");
+    bindWeightsAndProfile<gemma3::Net>(
+        cls,
+        "Gemma3Model",
+        gemma3::google::loadWeights,
+        "Load the upstream HuggingFace Gemma 3 checkpoint (google/gemma-3-1b-it, "
+        "-4b-it, ...) from its folder (data/gemma3/ckpts/<variant>): every "
+        "*.safetensors shard in it is read.");
 
     cls.def(
         "prefill",
