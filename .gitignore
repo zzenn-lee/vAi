@@ -44,6 +44,8 @@ benchmarks/yolov8/
 !data/images/cam_right_wrist.jpg
 !data/images/paper_captured0.jpg
 !data/images/dog.jpg
+!data/images/libero_spatial_agentview.png
+!data/images/libero_spatial_wrist.png
 
 !data/audio/
 !data/audio/jfk.wav
