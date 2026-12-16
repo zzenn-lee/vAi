@@ -7,6 +7,7 @@
     "wrist": "data/images/libero_spatial_wrist.png"
   },
   "image_note": "256x256 RGB as stored in the dataset, already in the training orientation (no 180-degree turn); not resized or cropped",
+  "image_preprocessing": "official eval path (openvla_utils.py): JPEG encode/decode, lanczos3 resize to 224 with antialias, center crop of 0.9 area resized back to 224, then the DINOv2 and SigLIP normalization; skip the 180-degree turn, which applies only to images taken from the simulator",
   "state": [
     -0.204423725605011,
     0.0021315901540219784,
