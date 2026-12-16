@@ -1,0 +1,30 @@
+{
+  "source": "huggingface.co/datasets/physical-intelligence/libero (CC BY 4.0), episode 1272, frame 0",
+  "suite": "libero_spatial",
+  "instruction": "pick up the black bowl between the plate and the ramekin and place it on the plate",
+  "images": {
+    "agentview": "data/images/libero_spatial_agentview.png",
+    "wrist": "data/images/libero_spatial_wrist.png"
+  },
+  "image_note": "256x256 RGB as stored in the dataset, already in the training orientation (no 180-degree turn); not resized or cropped",
+  "state": [
+    -0.204423725605011,
+    0.0021315901540219784,
+    1.18168044090271,
+    3.139340877532959,
+    0.0005462145782075822,
+    -0.08861229568719864,
+    0.038784466683864594,
+    -0.03879138082265854
+  ],
+  "state_layout": "eef position (3), eef axis-angle (3), gripper qpos (2)",
+  "dataset_action": [
+    0.12321428209543228,
+    0.2571428716182709,
+    0.15535713732242584,
+    -0.04500000178813934,
+    0.011785713955760002,
+    -0.0,
+    -1.0
+  ]
+}

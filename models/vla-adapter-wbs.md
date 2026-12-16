@@ -52,6 +52,30 @@ Codex가 원본 소스를 읽어 확인한 내용입니다. B2에서 다시 확�
 - 최종 정규화 행동은 최대 절대 오차 < 1e-3을 기준으로 합니다. 토큰 ID는 완전히 일치해야 합니다.
 - BF16/FP16 허용 오차는 3단계에서 정합니다.
 
+## 덤프 규약 (B1 ↔ A3 합의안)
+
+[compare.h](experimental/vlaadapter/compare.h)가 이 규약으로 기준 출력을 읽습니다. 채은님이 B1에서 확정합니다.
+
+- 형식: `.safetensors`, 폴더 하나 (`data/ckpts/vlaadapter/golden/`). `vai::Checkpoint`는 폴더 안의 파일을 전부 읽으므로 여러 파일로 나눠도 됩니다.
+- dtype: FP32. BF16 기준 실행 결과는 다른 폴더(`golden-bf16/`)에 같은 키로 저장합니다.
+- 형상: 원본 그대로 두고 배치 축 1도 유지합니다. 비교할 때 크기 1인 축은 무시합니다.
+- 입력: [fixed-input.json](experimental/vlaadapter/fixed-input.json)의 이미지(256×256 원본), 지시문, 상태. 원본 평가 코드 경로로 전처리합니다.
+
+| 키 | 내용 | 단계 |
+|---|---|---|
+| `input.pixel_values` | 전처리를 마친 이미지 (두 카메라, DINOv2·SigLIP 채널 포함) | 2 |
+| `input.input_ids` | 프롬프트 토큰 ID | 2 |
+| `input.proprio` | 정규화 전 상태 | 1 |
+| `input.proprio_norm` | 정규화 후 상태 | 1 |
+| `vision.dino`, `vision.siglip` | 각 비전 타워 출력 | 2 |
+| `vision.projected` | 프로젝터 출력 | 2 |
+| `llm.inputs_embeds`, `llm.attention_mask` | LLM 입력 임베딩과 마스크 | 1 |
+| `llm.hidden.00` ~ `llm.hidden.24` | `hidden_states` 25개 (00 = 임베딩 출력, 24 = final norm 이후) | 1 |
+| `policy.input` | 정책 망 입력 (hidden에서 잘라 붙인 것) | 1 |
+| `policy.block.00` ~ `policy.block.23` | 정책 망 블록별 출력 | 1 |
+| `action.normalized` | 정규화된 행동 8×7 | 1 |
+| `action.final` | 역정규화된 행동 8×7 | 1 |
+
 ## 역할
 
 **채은님이 명세(형상, 마스크, 사용할 층, 접기 규칙)를 정하고, 동인님이 그 명세대로 구현합니다.** 예제가 있어도 모델 의미를 알아야 검증할 수 있다는 Codex 지적을 반영한 방식입니다.
@@ -73,13 +97,13 @@ Codex가 원본 소스를 읽어 확인한 내용입니다. B2에서 다시 확�
 |---|---|---|---|---|---|
 | **1단계** | | | | | |
 | A1 | 빌드 환경 구성, `demo-llama3` 실행, [Llama3 로더](production/llama3/)와 [모델 기여 가이드](../docs/ko/contributing/models.md) 정독 | - | - | 내 GPU에서 데모 실행 | 3 |
-| A2 | 고정 입력 준비 (LIBERO 이미지 2장, 지시문, 상태) | - | - | 채은님에게 전달 | 0.5 |
-| A3 | C++ 비교 유틸: 덤프 `.safetensors`를 `vai::Checkpoint`로 읽어 cosine 유사도, 최대 절대 오차, NaN 검사 후 통과/실패 출력 | [weights.h](../vai/engine/weights.h) | B1 형식 합의 | `compare(name, tensor, golden)` 한 줄로 호출 | 2 |
+| A2 | 고정 입력 준비 (LIBERO 이미지 2장, 지시문, 상태) | - | - | 채은님에게 전달. **완료 (12/16):** [fixed-input.json](experimental/vlaadapter/fixed-input.json) | 0.5 |
+| A3 | C++ 비교 유틸: 덤프 `.safetensors`를 `vai::Checkpoint`로 읽어 cosine 유사도, 최대 절대 오차, NaN 검사 후 통과/실패 출력 | [weights.h](../vai/engine/weights.h) | B1 형식 합의 | `compare(name, tensor, golden)` 한 줄로 호출. **완료 (12/16):** [compare.h](experimental/vlaadapter/compare.h), 자체 검증 `test-vlaadapter-compare` 9개 통과 | 2 |
 | A4 | Qwen2.5 로더(QKV bias 포함) + 디코더. 입력은 덤프한 LLM 입력 임베딩과 마스크. 출력은 **층별 hidden 전체** (마지막은 final norm 이후) | [llama3](production/llama3/), B2 명세 | B2, B3 | 층별 hidden이 기준 출력과 일치 | 7 |
 | A5 | 정책 망·상태 프로젝터·액션 쿼리 로더. 게이트 tanh(g)를 `k_task`의 weight와 bias에 곱함. `.pt` → `.safetensors` 변환 | B2 명세 | B2, B3 | 슬롯 누락 0, 형상 일치 | 2.5 |
-| A6 | Pro RoPE 노드의 Python 바인딩과 `python/tests/models/vla_adapter/` 테스트 | [gr00t17 테스트](../python/tests/models/gr00t17/) | B4 | `check_node` 통과 | 1.5 |
+| A6 | Pro RoPE 노드의 Python 바인딩과 `python/tests/models/vlaadapter/` 테스트 | [gr00t17 테스트](../python/tests/models/gr00t17/) | B4 | `check_node` 통과 | 1.5 |
 | A7 | 로봇 상태 정규화 (q01/q99, mask, clip), 행동 역정규화 | B2 명세 | B1 | 정규화 상태와 최종 행동이 기준 출력과 일치 | 1.5 |
-| A8 | `demo.cpp`, CMake (`demo-vla-adapter`, 셰이더 의존성). 덤프한 입력과 상태를 읽어 행동 출력 | [pi05 demo.cpp](production/pi05/demo.cpp) | A4, A7, B6 | 행동 8×7 출력 | 2.5 |
+| A8 | `demo.cpp`, CMake (`demo-vlaadapter`, 셰이더 의존성). 덤프한 입력과 상태를 읽어 행동 출력 | [pi05 demo.cpp](production/pi05/demo.cpp) | A4, A7, B6 | 행동 8×7 출력 | 2.5 |
 | A9 | 1단계 전체 비교, Draft PR 열기 | - | A8, B5 | 최종 행동 일치, Draft PR 링크 | 2 |
 | P | 채은님과 페어 (A4 첫 블록 검증, 막힌 곳) | - | - | - | 1 |
 | **2단계** | | | | | |
@@ -97,7 +121,7 @@ Codex가 원본 소스를 읽어 확인한 내용입니다. B2에서 다시 확�
 | **1단계** | | | | |
 | B2 | 원본 조사표. **B1을 기다리지 않고 소스 코드로 먼저 시작.** 위 "이미 확인된 명세" 검증, 체크포인트 키·형상, LLM 입력 배치(이미지 토큰·텍스트·액션 쿼리 위치), 마스크, 정책 망이 쓰는 hidden 층, 접기 규칙, 일치 판정 기준 확정 | - | 동인님이 이 표만 보고 A4, A5, A7, C1을 구현할 수 있음 | 2.5 |
 | B1 | PyTorch 원본 실행 환경, FP32 덤프 스크립트 (BF16 덤프도 함께). 덤프 지점: **LLM 입력 임베딩과 마스크**, 정규화 상태, LLM 층별 hidden, 정책 망 블록별 출력, 정규화 행동, 최종 행동, 전처리 이미지, 토큰 ID, 각 비전 타워 출력, 프로젝터 출력 | A2 | `.safetensors` 덤프. **LLM 관련 덤프를 먼저 공유** | 6 |
-| B3 | `net.h` 뼈대: `ModelConfig`, 입출력 이름, 네임스페이스 `model::experimental::vla_adapter`, 비어 있는 그룹 자리, LLM → 정책 망 연결 인터페이스 | B2 | 빈 그래프 빌드. 동인님은 이 안을 채움 | 1.5 |
+| B3 | `net.h` 뼈대: `ModelConfig`, 입출력 이름, 폴더 `models/experimental/vlaadapter/`, 네임스페이스 `model::experimental::vlaadapter`, 비어 있는 그룹 자리, LLM → 정책 망 연결 인터페이스 | B2 | 빈 그래프 빌드. 동인님은 이 안을 채움 | 1.5 |
 | B4 | Pro RoPE 노드와 GLSL 셰이더 (쌍 안의 두 원소에 다른 각도 적용) | B2 | 단독 실행 결과가 PyTorch 계산과 일치 | 5 |
 | B6 | Bridge Attention 정책 망 24블록. 처음에는 덤프한 정책 망 입력으로 검증 | A5, B4 | 정책 망 출력과 정규화 행동이 기준 출력과 일치 | 8 |
 | B5 | 층별 hidden에서 정책 망 입력 추출 (위 "정책 망 입력 추출" 인덱스를 그대로 재현) | B3, A4 | 정책 망 입력이 기준 출력과 일치 | 2 |
