@@ -99,7 +99,7 @@ Codex가 원본 소스를 읽어 확인한 내용입니다. B2에서 다시 확�
 | A1 | 빌드 환경 구성, `demo-llama3` 실행, [Llama3 로더](production/llama3/)와 [모델 기여 가이드](../docs/ko/contributing/models.md) 정독 | - | - | 내 GPU에서 데모 실행 | 3 |
 | A2 | 고정 입력 준비 (LIBERO 이미지 2장, 지시문, 상태) | - | - | 채은님에게 전달. **완료 (12/16):** [fixed-input.json](experimental/vlaadapter/fixed-input.json) | 0.5 |
 | A3 | C++ 비교 유틸: 덤프 `.safetensors`를 `vai::Checkpoint`로 읽어 cosine 유사도, 최대 절대 오차, NaN 검사 후 통과/실패 출력 | [weights.h](../vai/engine/weights.h) | B1 형식 합의 | `compare(name, tensor, golden)` 한 줄로 호출. **완료 (12/16):** [compare.h](experimental/vlaadapter/compare.h), 자체 검증 `test-vlaadapter-compare` 9개 통과 | 2 |
-| A4 | Qwen2.5 로더(QKV bias 포함) + 디코더. 입력은 덤프한 LLM 입력 임베딩과 마스크. 출력은 **층별 hidden 전체** (마지막은 final norm 이후) | [llama3](production/llama3/), B2 명세 | B2, B3 | 층별 hidden이 기준 출력과 일치 | 7 |
+| A4 | Qwen2.5 로더(QKV bias 포함) + 디코더. 입력은 덤프한 LLM 입력 임베딩과 마스크. 출력은 **층별 hidden 전체** (마지막은 final norm 이후) | [llama3](production/llama3/), B2 명세 | B2, B3 | 층별 hidden이 기준 출력과 일치. **완료 (12/20):** [llm.h](experimental/vlaadapter/llm.h), `test-vlaadapter-llm` 24개 통과 (최소 cos 0.999989, FP32·FP16 모두) | 7 |
 | A5 | 정책 망·상태 프로젝터·액션 쿼리 로더. 게이트 tanh(g)를 `k_task`의 weight와 bias에 곱함. `.pt` → `.safetensors` 변환 | B2 명세 | B2, B3 | 슬롯 누락 0, 형상 일치 | 2.5 |
 | A6 | Pro RoPE 노드의 Python 바인딩과 `python/tests/models/vlaadapter/` 테스트 | [gr00t17 테스트](../python/tests/models/gr00t17/) | B4 | `check_node` 통과 | 1.5 |
 | A7 | 로봇 상태 정규화 (q01/q99, mask, clip), 행동 역정규화 | B2 명세 | B1 | 정규화 상태와 최종 행동이 기준 출력과 일치 | 1.5 |

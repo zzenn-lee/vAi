@@ -106,7 +106,7 @@ struct ReluNet : public vai::NeuralNet
     explicit ReluNet(const vai::NeuralNetConfig& cfg)
     : NeuralNet(cfg)
     {
-        input("in0") - relu - output("out0");
+        input("in0") - relu - output("out0", cfg.oDefaultDtype);   // an output is Fp32 unless told
     }
 };
 

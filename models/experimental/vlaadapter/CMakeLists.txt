@@ -6,3 +6,8 @@ project(test-vlaadapter-compare)
 add_executable(${PROJECT_NAME}
     test-compare.cpp
 )
+
+# test-vlaadapter-llm — the language model against the reference dump's hidden states (A4)
+add_executable(test-vlaadapter-llm
+    test-llm.cpp
+)

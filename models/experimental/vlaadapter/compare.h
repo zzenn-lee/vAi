@@ -42,6 +42,9 @@ struct CompareResult
     double maxAbs = 0.0;
     double meanAbs = 0.0;
     size_t nanCount = 0;      // NaN or Inf in either tensor
+    size_t worstIndex = 0;    // the flat index of maxAbs
+    double worstExpected = 0.0;   // the reference value there
+    double maxRef = 0.0;      // the largest |reference|: maxAbs / maxRef is the relative error
     bool shapeMatch = false;
     bool pass = false;
 };
@@ -113,7 +116,13 @@ inline CompareResult compare(std::string_view name, vai::Tensor& actual, vai::Te
             normE += y * y;
             const double d = std::fabs(x - y);
             sumAbs += d;
-            r.maxAbs = std::fmax(r.maxAbs, d);
+            if (d > r.maxAbs)
+            {
+                r.maxAbs = d;
+                r.worstIndex = i;
+                r.worstExpected = y;
+            }
+            r.maxRef = std::fmax(r.maxRef, std::fabs(y));
         }
 
         if (normA == 0.0 && normE == 0.0)
@@ -130,9 +139,15 @@ inline CompareResult compare(std::string_view name, vai::Tensor& actual, vai::Te
     }
 
     if (r.shapeMatch)
-        std::printf("[%s] %.*s  cos=%.6f  maxAbs=%.1e  meanAbs=%.1e  nan=%zu  %s\n", r.pass ? "PASS" : "FAIL",
-                    int(name.size()), name.data(), r.cosine, r.maxAbs, r.meanAbs, r.nanCount,
-                    detail::shapeString(actual.shape()).c_str());
+    {
+        // Where the largest error sits, as [row, column] over the last axis.
+        const auto& shape = expected.shape();
+        const size_t cols = shape.empty() ? 1 : shape.back();
+        std::printf("[%s] %.*s  cos=%.6f  maxAbs=%.1e  meanAbs=%.1e  rel=%.1e  nan=%zu  %s  worst [%zu,%zu] ref=%.4g\n",
+                    r.pass ? "PASS" : "FAIL", int(name.size()), name.data(), r.cosine, r.maxAbs, r.meanAbs,
+                    r.maxRef > 0.0 ? r.maxAbs / r.maxRef : 0.0, r.nanCount, detail::shapeString(actual.shape()).c_str(),
+                    r.worstIndex / cols, r.worstIndex % cols, r.worstExpected);
+    }
     else
         std::printf("[FAIL] %.*s  shape mismatch: vAi %s, reference %s\n", int(name.size()), name.data(),
                     detail::shapeString(actual.shape()).c_str(), detail::shapeString(expected.shape()).c_str());
