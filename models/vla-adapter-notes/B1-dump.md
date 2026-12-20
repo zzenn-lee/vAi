@@ -78,6 +78,6 @@ vAi 구현과의 비교는 C++의 [compare.h](../experimental/vlaadapter/compare
 |---|---|---|
 | `golden` | CPU (torch 2.2) | vAi와 비교할 기준 |
 | `golden-amd` | RX 9070 XT (WSL2, ROCm, torch 2.9) | `golden`과 61개 모두 통과. 최종 행동 오차 0.0000008 |
-| `golden-nvidia` | RTX 3070 | 아직 없음 |
+| `golden-nvidia` | RTX 3070 (Windows, CUDA 12.1, torch 2.2) | `golden`과 61개 모두 통과. 최종 행동 오차 0.0000008. [dump-golden.py](../experimental/vlaadapter/dump-golden.py)로 만듦 |
 
-`golden`과 `golden-amd`는 [Release `vlaadapter-golden-v1`](https://github.com/zzenn-lee/vAi/releases/tag/vlaadapter-golden-v1)에서 받아 `data/ckpts/vlaadapter/`에 풀면 됩니다.
+세 덤프 모두 [Release `vlaadapter-golden-v1`](https://github.com/zzenn-lee/vAi/releases/tag/vlaadapter-golden-v1)에서 받아 `data/ckpts/vlaadapter/`에 풀면 됩니다. 세 덤프끼리 비교한 결과는 [B1-compare.md](B1-compare.md)에 있습니다.
